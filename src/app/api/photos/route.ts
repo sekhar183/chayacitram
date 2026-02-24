@@ -22,14 +22,16 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? '50', 10)));
   const skip = (page - 1) * limit;
 
+  const base = { userId, archived: false, deletedAt: null };
+
   const [photos, total] = await Promise.all([
     prisma.photo.findMany({
-      where: { userId },
+      where: base,
       orderBy: [{ takenAt: 'desc' }, { createdAt: 'desc' }],
       skip,
       take: limit,
     }),
-    prisma.photo.count({ where: { userId } }),
+    prisma.photo.count({ where: base }),
   ]);
 
   return NextResponse.json({

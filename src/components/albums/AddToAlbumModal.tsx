@@ -11,11 +11,11 @@ interface Album {
 }
 
 interface AddToAlbumModalProps {
-  photoId: string;
+  photoIds: string[];
   onClose: () => void;
 }
 
-export default function AddToAlbumModal({ photoId, onClose }: AddToAlbumModalProps) {
+export default function AddToAlbumModal({ photoIds, onClose }: AddToAlbumModalProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export default function AddToAlbumModal({ photoId, onClose }: AddToAlbumModalPro
     await fetch(`/api/albums/${albumId}/photos`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ photoIds: [photoId] }),
+      body: JSON.stringify({ photoIds }),
     });
     setSaving(null);
     setDone((prev) => { const next = new Set(prev); next.add(albumId); return next; });

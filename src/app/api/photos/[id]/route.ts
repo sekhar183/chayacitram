@@ -24,20 +24,53 @@ export async function GET(
   return NextResponse.json(photo);
 }
 
-export async function DELETE(
-  _req: NextRequest,
+export async function PATCH(
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
+  const body = await req.json() as { favorite?: boolean; archived?: boolean; restore?: boolean };
 
-  const photo = await prisma.photo.findUnique({ where: { id, userId: session.user.id } });
+  const data: Record<string, unknown> = {};
+  if (body.favorite !== undefined) data.favorite = body.favorite;
+  if (body.archived !== undefined) data.archived = body.archived;
+  if (body.restore) { data.deletedAt = null; data.archived = false; }
+
+  const result = await prisma.photo.updateMany({
+    where: { id, userId: session.user.id },
+    data,
+  });
+
+  if (result.count === 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  return NextResponse.json({ success: true });
+}
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { id } = await params;
+  const permanent = new URL(req.url).searchParams.get('permanent') === 'true';
+
+  const photo = await prisma.photo.findFirst({ where: { id, userId: session.user.id } });
   if (!photo) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  deleteFile(getOriginalPath(photo.filename));
-  if (photo.thumbnailName) deleteFile(getThumbnailPath(photo.thumbnailName));
-  await prisma.photo.delete({ where: { id } });
+  if (permanent || photo.deletedAt !== null) {
+    // Permanent delete — remove files and DB record
+    deleteFile(getOriginalPath(photo.filename));
+    if (photo.thumbnailName) deleteFile(getThumbnailPath(photo.thumbnailName));
+    await prisma.photo.delete({ where: { id } });
+  } else {
+    // Soft delete — move to trash
+    await prisma.photo.updateMany({
+      where: { id, userId: session.user.id },
+      data: { deletedAt: new Date() },
+    });
+  }
 
   return NextResponse.json({ success: true });
 }

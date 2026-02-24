@@ -4,7 +4,7 @@ import AuthProvider from '@/components/layout/AuthProvider';
 import Sidebar from '@/components/layout/Sidebar';
 
 export const metadata: Metadata = {
-  title: 'Photo Library',
+  title: 'Chayacitram',
   description: 'Personal photo management app',
 };
 

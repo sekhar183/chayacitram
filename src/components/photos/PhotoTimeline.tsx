@@ -39,8 +39,12 @@ export default function PhotoTimeline() {
   const [hasMore, setHasMore] = useState(true);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoWithMeta | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number>(0);
-  const [albumModalPhoto, setAlbumModalPhoto] = useState<PhotoWithMeta | null>(null);
+  const [albumModalIds, setAlbumModalIds] = useState<string[] | null>(null);
   const [showUpload, setShowUpload] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [archiving, setArchiving] = useState(false);
 
   const fetchPhotos = useCallback(async (pageNum: number, reset = false) => {
     setLoading(true);
@@ -87,22 +91,156 @@ export default function PhotoTimeline() {
     setPhotos((prev) => prev.filter((p) => p.id !== photoId));
   };
 
+  const toggleSelect = (photoId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
+      return next;
+    });
+  };
+
+  const selectAll = () => setSelectedIds(new Set(photos.map((p) => p.id)));
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const handleBulkDelete = async () => {
+    const count = selectedIds.size;
+    if (!confirm(`Move ${count} photo${count > 1 ? 's' : ''} to trash?`)) return;
+    setDeleting(true);
+    await Promise.all(Array.from(selectedIds).map((id) => fetch(`/api/photos/${id}`, { method: 'DELETE' })));
+    setPhotos((prev) => prev.filter((p) => !selectedIds.has(p.id)));
+    clearSelection();
+    setDeleting(false);
+  };
+
+  const handleBulkArchive = async () => {
+    setArchiving(true);
+    await Promise.all(Array.from(selectedIds).map((id) =>
+      fetch(`/api/photos/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ archived: true }),
+      })
+    ));
+    setPhotos((prev) => prev.filter((p) => !selectedIds.has(p.id)));
+    clearSelection();
+    setArchiving(false);
+  };
+
+  const handleBulkDownload = async () => {
+    const photosToDownload = photos.filter((p) => selectedIds.has(p.id));
+    setDownloading(true);
+    for (const photo of photosToDownload) {
+      const a = document.createElement('a');
+      a.href = `/api/uploads/${photo.filename}`;
+      a.download = photo.originalName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    setDownloading(false);
+  };
+
+  const selectionMode = selectedIds.size > 0;
   const groups = groupByMonth(photos);
 
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
-        <h1 className="text-xl font-bold text-white">Photos</h1>
-        <button
-          onClick={() => setShowUpload((v) => !v)}
-          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-4 py-2 rounded-lg font-medium transition-colors"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-          </svg>
-          Upload
-        </button>
+      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800 min-h-[65px]">
+        {selectionMode ? (
+          <>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={clearSelection}
+                className="text-gray-400 hover:text-white transition-colors"
+                title="Clear selection"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+              <span className="text-white font-medium">{selectedIds.size} selected</span>
+              <button
+                onClick={selectAll}
+                className="text-sm text-indigo-400 hover:text-indigo-300 transition-colors"
+              >
+                Select all ({photos.length})
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setAlbumModalIds(Array.from(selectedIds))}
+                className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white px-3 py-1.5 rounded-lg hover:bg-gray-800 transition-colors"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                Add to album
+              </button>
+
+              <button
+                onClick={handleBulkDownload}
+                disabled={downloading}
+                className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white px-3 py-1.5 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-50"
+              >
+                {downloading ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                )}
+                Download
+              </button>
+
+              <button
+                onClick={handleBulkArchive}
+                disabled={archiving}
+                className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white px-3 py-1.5 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-50"
+              >
+                {archiving ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                  </svg>
+                )}
+                Archive
+              </button>
+
+              <button
+                onClick={handleBulkDelete}
+                disabled={deleting}
+                className="flex items-center gap-1.5 text-sm text-red-400 hover:text-red-300 px-3 py-1.5 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-50"
+              >
+                {deleting ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                )}
+                Trash
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="text-xl font-bold text-white">Photos</h1>
+            <button
+              onClick={() => setShowUpload((v) => !v)}
+              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-4 py-2 rounded-lg font-medium transition-colors"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              Upload
+            </button>
+          </>
+        )}
       </div>
 
       {/* Upload zone */}
@@ -146,7 +284,9 @@ export default function PhotoTimeline() {
                     <PhotoCard
                       key={photo.id}
                       photo={photo}
-                      onClick={openLightbox}
+                      onClick={selectionMode ? () => toggleSelect(photo.id) : openLightbox}
+                      selected={selectedIds.has(photo.id)}
+                      onSelect={toggleSelect}
                     />
                   ))}
                 </div>
@@ -181,15 +321,19 @@ export default function PhotoTimeline() {
         onDelete={handleDelete}
         onAddToAlbum={(photo) => {
           setLightboxPhoto(null);
-          setAlbumModalPhoto(photo);
+          setAlbumModalIds([photo.id]);
+        }}
+        onFavoriteToggle={(photo, newVal) => {
+          setPhotos((prev) => prev.map((p) => p.id === photo.id ? { ...p, favorite: newVal } : p));
+          setLightboxPhoto((prev) => prev ? { ...prev, favorite: newVal } : null);
         }}
       />
 
       {/* Add to album modal */}
-      {albumModalPhoto && (
+      {albumModalIds && (
         <AddToAlbumModal
-          photoId={albumModalPhoto.id}
-          onClose={() => setAlbumModalPhoto(null)}
+          photoIds={albumModalIds}
+          onClose={() => setAlbumModalIds(null)}
         />
       )}
     </div>

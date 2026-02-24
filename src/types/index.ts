@@ -11,6 +11,9 @@ export interface PhotoWithMeta {
   cameraModel: string | null;
   thumbnailName: string | null;
   facesProcessed: boolean;
+  favorite: boolean;
+  archived: boolean;
+  deletedAt: string | null;
   createdAt: string;
 }
 
