@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Photo {
+  id             String   @id @default(cuid())
+  filename       String   @unique
+  originalName   String
+  mimeType       String
+  sizeBytes      Int
+  takenAt        DateTime?
+  latitude       Float?
+  longitude      Float?
+  cameraMake     String?
+  cameraModel    String?
+  thumbnailName  String?
+  facesProcessed Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  faces       Face[]
+  albumPhotos AlbumPhoto[]
+
+  @@index([takenAt])
+  @@index([latitude, longitude])
+}
+
+model Face {
+  id        String  @id @default(cuid())
+  boxTop    Float
+  boxRight  Float
+  boxBottom Float
+  boxLeft   Float
+  encoding  String
+  photoId   String
+  personId  String?
+  createdAt DateTime @default(now())
+
+  photo  Photo   @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  person Person? @relation(fields: [personId], references: [id])
+
+  @@index([photoId])
+  @@index([personId])
+}
+
+model Person {
+  id            String   @id @default(cuid())
+  name          String?
+  coverFaceName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  faces Face[]
+}
+
+model Album {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  albumPhotos AlbumPhoto[]
+}
+
+model AlbumPhoto {
+  albumId String
+  photoId String
+  addedAt DateTime @default(now())
+
+  album Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  photo Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, photoId])
+  @@index([albumId])
+}
