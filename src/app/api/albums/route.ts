@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
 export async function GET() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const userId = session.user.id;
+
   const albums = await prisma.album.findMany({
+    where: { userId },
     orderBy: { createdAt: 'desc' },
     include: {
       albumPhotos: {
@@ -14,28 +21,28 @@ export async function GET() {
     },
   });
 
-  const result = albums.map((album) => ({
-    id: album.id,
-    name: album.name,
-    description: album.description,
-    photoCount: album._count.albumPhotos,
-    coverPhoto: album.albumPhotos[0]?.photo ?? null,
-    createdAt: album.createdAt,
-    updatedAt: album.updatedAt,
-  }));
-
-  return NextResponse.json({ albums: result });
+  return NextResponse.json({
+    albums: albums.map((a) => ({
+      id: a.id,
+      name: a.name,
+      description: a.description,
+      photoCount: a._count.albumPhotos,
+      coverPhoto: a.albumPhotos[0]?.photo ?? null,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+    })),
+  });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { name: string; description?: string };
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  if (!body.name?.trim()) {
-    return NextResponse.json({ error: 'Name is required' }, { status: 400 });
-  }
+  const body = await req.json() as { name: string; description?: string };
+  if (!body.name?.trim()) return NextResponse.json({ error: 'Name is required' }, { status: 400 });
 
   const album = await prisma.album.create({
-    data: { name: body.name.trim(), description: body.description?.trim() },
+    data: { name: body.name.trim(), description: body.description?.trim(), userId: session.user.id },
   });
 
   return NextResponse.json(album, { status: 201 });

@@ -3,13 +3,10 @@ import { clusterFaces } from './face-client';
 import { generateFaceCrop } from './thumbnail';
 import { getOriginalPath } from './storage';
 
-function createId() {
-  return crypto.randomUUID().replace(/-/g, '');
-}
-
-export async function runFaceClustering(): Promise<void> {
-  // Load all faces that have encodings
+export async function runFaceClustering(userId: string): Promise<void> {
+  // Load all faces belonging to this user's photos
   const faces = await prisma.face.findMany({
+    where: { photo: { userId } },
     select: { id: true, encoding: true },
   });
 
@@ -37,10 +34,10 @@ export async function runFaceClustering(): Promise<void> {
   }
 
   // For each cluster, find or create a Person and assign faces
-  for (const [clusterId, faceIds] of clusterMap) {
-    // Check if any face in this cluster is already assigned to a person
+  for (const [, faceIds] of clusterMap) {
+    // Check if any face in this cluster is already assigned to a person owned by this user
     const existingFace = await prisma.face.findFirst({
-      where: { id: { in: faceIds }, personId: { not: null } },
+      where: { id: { in: faceIds }, personId: { not: null }, person: { userId } },
       select: { personId: true },
     });
 
@@ -49,7 +46,7 @@ export async function runFaceClustering(): Promise<void> {
     if (existingFace?.personId) {
       personId = existingFace.personId;
     } else {
-      const person = await prisma.person.create({ data: {} });
+      const person = await prisma.person.create({ data: { userId } });
       personId = person.id;
     }
 

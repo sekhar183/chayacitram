@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { saveOriginal } from '@/lib/storage';
 import { extractExif } from '@/lib/exif';
 import { generateThumbnail } from '@/lib/thumbnail';
 import { detectFaces, isFaceServiceAvailable } from '@/lib/face-client';
 import { runFaceClustering } from '@/lib/clustering';
+
 function createId() {
   return crypto.randomUUID().replace(/-/g, '');
 }
 
 export async function GET(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const userId = session.user.id;
+
   const { searchParams } = new URL(req.url);
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10));
   const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? '50', 10)));
@@ -17,11 +24,12 @@ export async function GET(req: NextRequest) {
 
   const [photos, total] = await Promise.all([
     prisma.photo.findMany({
+      where: { userId },
       orderBy: [{ takenAt: 'desc' }, { createdAt: 'desc' }],
       skip,
       take: limit,
     }),
-    prisma.photo.count(),
+    prisma.photo.count({ where: { userId } }),
   ]);
 
   return NextResponse.json({
@@ -31,6 +39,10 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const userId = session.user.id;
+
   const formData = await req.formData();
   const files = formData.getAll('files') as File[];
 
@@ -73,13 +85,12 @@ export async function POST(req: NextRequest) {
           cameraMake: exif.cameraMake,
           cameraModel: exif.cameraModel,
           thumbnailName,
+          userId,
         },
       });
 
       results.push(photo);
-
-      // Async face processing — fire and forget
-      void processFacesAsync(id, buffer);
+      void processFacesAsync(id, buffer, userId);
     } catch (err) {
       console.error(`Upload error for ${file.name}:`, err);
       results.push({ error: `${file.name}: upload failed` });
@@ -89,13 +100,10 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ results }, { status: 201 });
 }
 
-async function processFacesAsync(photoId: string, buffer: Buffer) {
+async function processFacesAsync(photoId: string, buffer: Buffer, userId: string) {
   try {
     const available = await isFaceServiceAvailable();
-    if (!available) {
-      console.log('[faces] Face service not available, skipping face detection');
-      return;
-    }
+    if (!available) return;
 
     const detectedFaces = await detectFaces(buffer);
 
@@ -113,13 +121,8 @@ async function processFacesAsync(photoId: string, buffer: Buffer) {
       });
     }
 
-    await prisma.photo.update({
-      where: { id: photoId },
-      data: { facesProcessed: true },
-    });
-
-    // Re-cluster all faces to update persons
-    await runFaceClustering();
+    await prisma.photo.update({ where: { id: photoId }, data: { facesProcessed: true } });
+    await runFaceClustering(userId);
   } catch (err) {
     console.error(`[faces] Processing failed for photo ${photoId}:`, err);
   }

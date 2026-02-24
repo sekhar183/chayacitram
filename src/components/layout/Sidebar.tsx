@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useSession, signOut } from 'next-auth/react';
 
 const NAV_ITEMS = [
   {
@@ -44,12 +45,14 @@ const NAV_ITEMS = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { data: session } = useSession();
 
   return (
     <aside className="w-[220px] flex-shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col py-4">
       <div className="px-4 mb-6">
         <h1 className="text-lg font-bold text-white tracking-tight">Photo Library</h1>
       </div>
+
       <nav className="flex-1 px-2 space-y-1">
         {NAV_ITEMS.map((item) => {
           const isActive = pathname.startsWith(item.href);
@@ -69,6 +72,32 @@ export default function Sidebar() {
           );
         })}
       </nav>
+
+      {/* User menu */}
+      {session?.user && (
+        <div className="px-3 pt-3 mt-2 border-t border-gray-800">
+          <div className="flex items-center gap-2 px-2 py-2 mb-1">
+            <div className="w-7 h-7 rounded-full bg-indigo-700 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
+              {(session.user.name ?? session.user.email)[0].toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              {session.user.name && (
+                <p className="text-xs font-medium text-white truncate">{session.user.name}</p>
+              )}
+              <p className="text-xs text-gray-500 truncate">{session.user.email}</p>
+            </div>
+          </div>
+          <button
+            onClick={() => signOut({ callbackUrl: '/auth/login' })}
+            className="w-full flex items-center gap-2 px-2 py-2 text-xs text-gray-500 hover:text-white hover:bg-gray-800 rounded-lg transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            Sign out
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
