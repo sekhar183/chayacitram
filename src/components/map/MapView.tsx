@@ -53,9 +53,16 @@ export default function MapView() {
       className="w-full h-full"
       style={{ background: '#1a1a2e' }}
     >
+      {/* Satellite imagery base layer */}
       <TileLayer
         attribution='Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
         url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+      />
+      {/* Labels overlay: roads, place names, borders */}
+      <TileLayer
+        url="https://services.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+        opacity={0.8}
+        attribution=""
       />
       {photos.map((photo) => (
         <Marker key={photo.id} position={[photo.latitude, photo.longitude]}>
